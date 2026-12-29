@@ -4,18 +4,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Tekhyat DZ</title>
+  <title>Tekhyat DZ 3D</title>
   <style>
     * { box-sizing: border-box; touch-action: none; user-select: none; }
     body { margin: 0; overflow: hidden; background: #0b1320; font-family: system-ui, sans-serif; color: #fff; }
+    canvas { display: block; width: 100vw; height: 100vh; }
     #hud {
       position: fixed; top: 12px; right: 12px; z-index: 10;
-      background: rgba(0,0,0,0.65); padding: 8px 14px; border-radius: 10px; font-size: 14px;
-      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(0,0,0,0.68); padding: 8px 14px; border-radius: 10px; font-size: 14px;
+      border: 1px solid rgba(255,255,255,0.18);
+    }
+    #err {
+      position: fixed; top: 56px; left: 12px; right: 12px; z-index: 15;
+      background: rgba(127,29,29,0.92); padding: 10px 12px; border-radius: 10px;
+      font-size: 13px; display: none;
     }
     #msg {
       position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      background: rgba(0,0,0,0.88); padding: 18px 22px; border-radius: 12px;
+      background: rgba(0,0,0,0.9); padding: 18px 22px; border-radius: 12px;
       text-align: center; display: none; z-index: 20;
     }
     #msg button {
@@ -29,13 +35,14 @@
     .group { display: flex; gap: 12px; pointer-events: auto; }
     button.btn {
       width: 66px; height: 66px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.25);
-      background: rgba(15,23,42,0.78); color: #fff; font-size: 20px; font-weight: 700;
+      background: rgba(15,23,42,0.82); color: #fff; font-size: 20px; font-weight: 700;
     }
     button.btn:active { background: rgba(6,214,160,0.45); }
   </style>
 </head>
 <body>
   <div id="hud">السرعة: <span id="spd">0</span> كم/س | النقاط: <span id="pts">0</span></div>
+  <div id="err"></div>
   <div id="msg">
     <div id="msgText">تخبطت!</div>
     <button id="restart">عاود اللعب</button>
@@ -51,206 +58,231 @@
     </div>
   </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script>
     const spdEl = document.getElementById('spd');
     const ptsEl = document.getElementById('pts');
+    const errEl = document.getElementById('err');
     const msgEl = document.getElementById('msg');
     const msgTextEl = document.getElementById('msgText');
     const restartBtn = document.getElementById('restart');
 
+    const showErr = (txt) => {
+      errEl.textContent = txt;
+      errEl.style.display = 'block';
+    };
+
     const input = { left: false, right: false, gas: false, brake: false };
-    const bind = (id, k) => {
+    const bind = (id, key) => {
       const el = document.getElementById(id);
-      const down = (e) => { e.preventDefault(); input[k] = true; };
-      const up = (e) => { e.preventDefault(); input[k] = false; };
+      const down = (e) => { e.preventDefault(); input[key] = true; };
+      const up = (e) => { e.preventDefault(); input[key] = false; };
       el.addEventListener('pointerdown', down);
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
       el.addEventListener('pointerleave', up);
     };
-    bind('left', 'left'); bind('right', 'right'); bind('gas', 'gas'); bind('brake', 'brake');
+    bind('left', 'left');
+    bind('right', 'right');
+    bind('gas', 'gas');
+    bind('brake', 'brake');
 
     window.addEventListener('keydown', (e) => {
-      if (['ArrowLeft', 'a'].includes(e.key)) input.left = true;
-      if (['ArrowRight', 'd'].includes(e.key)) input.right = true;
-      if (['ArrowUp', 'w'].includes(e.key)) input.gas = true;
-      if (['ArrowDown', 's'].includes(e.key)) input.brake = true;
+      if (['ArrowLeft', 'a', 'A'].includes(e.key)) input.left = true;
+      if (['ArrowRight', 'd', 'D'].includes(e.key)) input.right = true;
+      if (['ArrowUp', 'w', 'W'].includes(e.key)) input.gas = true;
+      if (['ArrowDown', 's', 'S'].includes(e.key)) input.brake = true;
     });
     window.addEventListener('keyup', (e) => {
-      if (['ArrowLeft', 'a'].includes(e.key)) input.left = false;
-      if (['ArrowRight', 'd'].includes(e.key)) input.right = false;
-      if (['ArrowUp', 'w'].includes(e.key)) input.gas = false;
-      if (['ArrowDown', 's'].includes(e.key)) input.brake = false;
+      if (['ArrowLeft', 'a', 'A'].includes(e.key)) input.left = false;
+      if (['ArrowRight', 'd', 'D'].includes(e.key)) input.right = false;
+      if (['ArrowUp', 'w', 'W'].includes(e.key)) input.gas = false;
+      if (['ArrowDown', 's', 'S'].includes(e.key)) input.brake = false;
     });
 
-    function start2D() {
-      const canvas = document.createElement('canvas');
-      document.body.appendChild(canvas);
-      const ctx = canvas.getContext('2d');
-      const resize = () => { canvas.width = innerWidth; canvas.height = innerHeight; };
-      resize();
-      addEventListener('resize', resize);
-
-      let x = 0, speed = 0, score = 0, offset = 0, timer = 0, gameOver = false;
-      const cars = [];
-      restartBtn.onclick = () => { cars.length = 0; x = 0; speed = 0; score = 0; gameOver = false; msgEl.style.display = 'none'; };
-
-      let last = performance.now();
-      function loop(now) {
-        const dt = Math.min(0.05, (now - last) / 1000);
-        last = now;
-        if (!gameOver) {
-          if (input.gas) speed = Math.min(190, speed + 130 * dt);
-          else if (input.brake) speed = Math.max(0, speed - 190 * dt);
-          else speed = Math.max(0, speed - 35 * dt);
-
-          const steer = (input.left ? -1 : 0) + (input.right ? 1 : 0);
-          x = Math.max(-0.75, Math.min(0.75, x + steer * 1.45 * dt));
-          offset = (offset + speed * dt * 0.03) % 1;
-          score += speed * dt * 0.12;
-
-          timer -= dt * (0.55 + speed / 115);
-          if (timer <= 0) { cars.push({ lane: [-0.5, 0, 0.5][Math.floor(Math.random() * 3)], z: 1 }); timer = 0.8; }
-
-          const w = canvas.width, h = canvas.height, hy = h * 0.34, topW = w * 0.18, botW = w * 0.92;
-          ctx.fillStyle = '#0f1c2e'; ctx.fillRect(0, 0, w, hy);
-          ctx.fillStyle = '#1b263b'; ctx.fillRect(0, hy, w, h - hy);
-          ctx.fillStyle = '#2b303a';
-          ctx.beginPath();
-          ctx.moveTo(w/2 - topW/2, hy); ctx.lineTo(w/2 + topW/2, hy);
-          ctx.lineTo(w/2 + botW/2, h); ctx.lineTo(w/2 - botW/2, h);
-          ctx.closePath(); ctx.fill();
-
-          ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3;
-          for (let i = 0; i < 8; i++) {
-            const t = ((i / 8) + offset) % 1;
-            const y1 = hy + t * t * (h - hy);
-            const y2 = hy + Math.min(1, t + 0.06) ** 2 * (h - hy);
-            ctx.beginPath(); ctx.moveTo(w/2, y1); ctx.lineTo(w/2, y2); ctx.stroke();
-          }
-
-          for (let i = cars.length - 1; i >= 0; i--) {
-            const c = cars[i];
-            c.z -= (0.32 + speed / 210) * dt;
-            const p = 1 - c.z;
-            const y = hy + p * p * (h - hy);
-            const rw = topW + p * p * (botW - topW);
-            const cx = w/2 + c.lane * rw;
-            const s = 16 + p * p * 56;
-            ctx.fillStyle = '#ef476f'; ctx.fillRect(cx - s/2, y - s, s, s * 1.2);
-            if (p > 0.85 && Math.abs(c.lane - x) < 0.22) {
-              gameOver = true; msgTextEl.textContent = `تخبطت! نقاطك: ${Math.floor(score)}`; msgEl.style.display = 'block';
-            }
-            if (c.z <= 0) cars.splice(i, 1);
-          }
-
-          const px = w/2 + x * (botW * 0.42);
-          ctx.fillStyle = '#06d6a0'; ctx.fillRect(px - 32, h - 135, 64, 42);
-          spdEl.textContent = Math.round(speed); ptsEl.textContent = Math.floor(score);
-        }
-        requestAnimationFrame(loop);
-      }
-      requestAnimationFrame(loop);
+    function loadScript(urls, idx = 0) {
+      return new Promise((resolve, reject) => {
+        if (idx >= urls.length) return reject(new Error('تعذر تحميل Three.js'));
+        const s = document.createElement('script');
+        s.src = urls[idx];
+        s.onload = resolve;
+        s.onerror = () => loadScript(urls, idx + 1).then(resolve, reject);
+        document.head.appendChild(s);
+      });
     }
 
-    if (!window.THREE) {
-      start2D();
-    } else {
+    async function init3D() {
+      await loadScript([
+        'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+        'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js',
+        'https://unpkg.com/three@0.128.0/build/three.min.js'
+      ]);
+
+      const THREE = window.THREE;
       let renderer;
-      try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { start2D(); return; }
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      } catch (e) {
+        showErr('المتصفح لم يفتح WebGL (3D). جرّب Chrome محدّث أو فعّل تسريع الرسوميات.');
+        return;
+      }
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0f1c2e);
-      scene.fog = new THREE.Fog(0x0f1c2e, 25, 130);
+      scene.fog = new THREE.Fog(0x0f1c2e, 28, 145);
 
-      const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
-      camera.position.set(0, 4.2, 8.5);
+      const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 220);
+      camera.position.set(0, 4.4, 9.0);
 
       renderer.setSize(innerWidth, innerHeight);
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
       document.body.appendChild(renderer.domElement);
 
-      scene.add(new THREE.AmbientLight(0xffffff, 0.9));
-      const dir = new THREE.DirectionalLight(0xfff1d0, 1.3);
-      dir.position.set(10, 20, 10);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+      const dir = new THREE.DirectionalLight(0xfff1d0, 1.35);
+      dir.position.set(12, 22, 12);
       scene.add(dir);
 
-      const roadWidth = 11;
-      const road = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, 240), new THREE.MeshStandardMaterial({ color: 0x262b34 }));
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(140, 260),
+        new THREE.MeshStandardMaterial({ color: 0x162232 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.z = -95;
+      scene.add(ground);
+
+      const road = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.4, 260),
+        new THREE.MeshStandardMaterial({ color: 0x262b34 })
+      );
       road.rotation.x = -Math.PI / 2;
-      road.position.z = -90;
+      road.position.set(0, 0.01, -95);
       scene.add(road);
 
       const lines = [];
-      for (let i = 0; i < 24; i++) {
-        const l = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 3.2), new THREE.MeshBasicMaterial({ color: 0xffd166 }));
-        l.position.set(0, 0.03, -i * 9);
-        scene.add(l); lines.push(l);
+      for (let i = 0; i < 26; i++) {
+        const l = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.06, 3.4),
+          new THREE.MeshBasicMaterial({ color: 0xffd166 })
+        );
+        l.position.set(0, 0.04, -i * 9);
+        scene.add(l);
+        lines.push(l);
       }
 
-      const car = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.75, 4.0), new THREE.MeshStandardMaterial({ color: 0x06d6a0 }));
-      body.position.y = 0.75; car.add(body);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.65, 1.9), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
-      cabin.position.set(0, 1.4, -0.2); car.add(cabin);
-      scene.add(car);
+      const makeCar = (bodyColor, roofColor) => {
+        const g = new THREE.Group();
+        const chassis = new THREE.Mesh(
+          new THREE.BoxGeometry(2.05, 0.72, 4.1),
+          new THREE.MeshStandardMaterial({ color: bodyColor })
+        );
+        chassis.position.y = 0.75;
+        g.add(chassis);
 
-      const lanes = [-3.4, 0, 3.4];
+        const cabin = new THREE.Mesh(
+          new THREE.BoxGeometry(1.6, 0.62, 1.95),
+          new THREE.MeshStandardMaterial({ color: roofColor })
+        );
+        cabin.position.set(0, 1.38, -0.2);
+        g.add(cabin);
+
+        const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 12);
+        wheelGeo.rotateZ(Math.PI / 2);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
+        for (const [wx, wz] of [[-1.08, 1.25], [1.08, 1.25], [-1.08, -1.25], [1.08, -1.25]]) {
+          const w = new THREE.Mesh(wheelGeo, wheelMat);
+          w.position.set(wx, 0.42, wz);
+          g.add(w);
+        }
+        return g;
+      };
+
+      const player = makeCar(0x06d6a0, 0xe2e8f0);
+      scene.add(player);
+
+      const lanes = [-3.5, 0, 3.5];
       const traffic = [];
       const spawnTraffic = () => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.2, 3.8), new THREE.MeshStandardMaterial({ color: 0xef476f }));
-        m.position.set(lanes[Math.floor(Math.random() * lanes.length)], 0.65, -125);
-        scene.add(m); traffic.push(m);
+        const enemy = makeCar(0xef476f, 0xf8fafc);
+        enemy.position.set(lanes[Math.floor(Math.random() * lanes.length)], 0, -135);
+        scene.add(enemy);
+        traffic.push(enemy);
       };
 
       let speed = 0, score = 0, spawnTimer = 0, gameOver = false;
       restartBtn.onclick = () => {
-        traffic.forEach(t => scene.remove(t)); traffic.length = 0;
-        car.position.x = 0; car.rotation.z = 0; speed = 0; score = 0; gameOver = false; msgEl.style.display = 'none';
+        traffic.forEach(t => scene.remove(t));
+        traffic.length = 0;
+        player.position.x = 0;
+        player.rotation.z = 0;
+        speed = 0;
+        score = 0;
+        spawnTimer = 0;
+        gameOver = false;
+        msgEl.style.display = 'none';
       };
 
       addEventListener('resize', () => {
-        camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
       });
 
       let last = performance.now();
       function animate(now) {
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
+
         if (!gameOver) {
-          if (input.gas) speed = Math.min(190, speed + 120 * dt);
-          else if (input.brake) speed = Math.max(0, speed - 180 * dt);
+          if (input.gas) speed = Math.min(200, speed + 125 * dt);
+          else if (input.brake) speed = Math.max(0, speed - 190 * dt);
           else speed = Math.max(0, speed - 35 * dt);
 
           const steer = (input.left ? -1 : 0) + (input.right ? 1 : 0);
-          car.position.x = THREE.MathUtils.clamp(car.position.x + steer * 8.5 * dt, -4.2, 4.2);
-          car.rotation.z = -steer * 0.08;
+          player.position.x = THREE.MathUtils.clamp(player.position.x + steer * 8.8 * dt, -4.3, 4.3);
+          player.rotation.z = -steer * 0.08;
 
-          const moveZ = speed * 0.36 * dt;
+          const moveZ = speed * 0.38 * dt;
           score += speed * dt * 0.12;
-          for (const l of lines) { l.position.z += moveZ; if (l.position.z > 12) l.position.z -= 216; }
 
-          spawnTimer -= dt * (0.55 + speed / 110);
-          if (spawnTimer <= 0) { spawnTraffic(); spawnTimer = 1.05; }
+          for (const l of lines) {
+            l.position.z += moveZ;
+            if (l.position.z > 14) l.position.z -= 234;
+          }
+
+          spawnTimer -= dt * (0.55 + speed / 105);
+          if (spawnTimer <= 0) {
+            spawnTraffic();
+            spawnTimer = 1.0;
+          }
 
           for (let i = traffic.length - 1; i >= 0; i--) {
             const t = traffic[i];
             t.position.z += moveZ + 12 * dt;
-            if (Math.abs(t.position.z - car.position.z) < 3.4 && Math.abs(t.position.x - car.position.x) < 1.85) {
-              gameOver = true; msgTextEl.textContent = `تخبطت! نقاطك: ${Math.floor(score)}`; msgEl.style.display = 'block';
+            if (Math.abs(t.position.z - player.position.z) < 3.4 && Math.abs(t.position.x - player.position.x) < 1.9) {
+              gameOver = true;
+              msgTextEl.textContent = `تخبطت! نقاطك: ${Math.floor(score)}`;
+              msgEl.style.display = 'block';
             }
-            if (t.position.z > 18) { scene.remove(t); traffic.splice(i, 1); }
+            if (t.position.z > 18) {
+              scene.remove(t);
+              traffic.splice(i, 1);
+            }
           }
 
-          camera.position.x = THREE.MathUtils.lerp(camera.position.x, car.position.x * 0.65, 0.1);
-          spdEl.textContent = Math.round(speed); ptsEl.textContent = Math.floor(score);
+          camera.position.x = THREE.MathUtils.lerp(camera.position.x, player.position.x * 0.65, 0.12);
+          spdEl.textContent = Math.round(speed);
+          ptsEl.textContent = Math.floor(score);
         }
+
         renderer.render(scene, camera);
         requestAnimationFrame(animate);
       }
+
       requestAnimationFrame(animate);
     }
+
+    init3D().catch((err) => showErr(err.message || 'تعذر تشغيل وضع 3D'));
   </script>
 </body>
 </html>
+        
